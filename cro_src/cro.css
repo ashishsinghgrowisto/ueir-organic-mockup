@@ -250,3 +250,4 @@
 @media(min-width:768px){.cro-story{background:rgba(0,0,0,.8)}.cro-story .frame,.cro-story .bars,.cro-story .top,.cro-story .tap,.cro-story .bot{max-width:400px;margin:0 auto}.cro-story .frame{top:4vh;bottom:4vh;left:0;right:0;width:400px;border-radius:14px;overflow:hidden}.cro-story .bars{top:calc(4vh + 10px)}.cro-story .top{top:calc(4vh + 22px)}.cro-story .bot{bottom:4vh;border-radius:0 0 14px 14px}}
 
 .cro-modal .cro-toggle{display:none}
+.cro-on .cro-fbt label input[type=checkbox]{-webkit-appearance:checkbox!important;appearance:auto!important;opacity:1!important;position:static!important;display:inline-block!important;width:17px!important;height:17px!important;margin:1px 0 0!important;pointer-events:auto!important}
