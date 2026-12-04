@@ -76,6 +76,8 @@ def strip_tracking(html):
         src = re.search(r'src="([^"]*)"', attrs)
         if src and TRACK_SRC.search(src.group(1)):
             return ''
+        if not src and 'Shopify.shop =' in body:
+            return mo.group(0)  # core storefront config (routes, currency) the theme depends on
         if not src and TRACK_INLINE.search(body) and 'application/json' not in attrs and 'ld+json' not in attrs:
             return ''
         return mo.group(0)
