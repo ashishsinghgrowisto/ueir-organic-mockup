@@ -7,6 +7,12 @@ import json, os, re, shutil, sys, posixpath
 CAP, OUT = sys.argv[1], sys.argv[2]
 DOMAIN = 'ueirorganic.com'
 LIVE = 'https://ueirorganic.com'
+# public Shopify CDN path for this store's files (shop id 74432315690); not behind Cloudflare
+CDN_BASE = 'https://cdn.shopify.com/s/files/1/0744/3231/5690'
+
+def remote_asset(p):
+    p = p.split('?')[0]
+    return CDN_BASE + p[len('/cdn/shop'):] if p.startswith('/cdn/shop/') else LIVE + p
 
 m = json.load(open(os.path.join(CAP, 'manifest.json')))
 pages = {v: k for k, v in m['pages'].items()}          # path -> captured file
@@ -54,7 +60,7 @@ for p in assets:
         s = open(fp, encoding='utf-8', errors='ignore').read()
         def css_sub(mo, cur=p.lstrip('/')):
             loc = asset_local(mo.group(1))
-            return rel(cur, loc) if loc else LIVE + mo.group(1)
+            return rel(cur, loc) if loc else remote_asset(mo.group(1))
         if p.endswith('.css'):
             s2 = ABS_ASSET.sub(css_sub, s)
         else:
@@ -88,9 +94,10 @@ def strip_tracking(html):
 HREF_RE = re.compile(r'(href|action)=(["\'])(/(?!/)[^"\']*)\2')
 ESC_ASSET = re.compile(r'(?:https?:)?\\/\\/' + re.escape(DOMAIN) + r'(\\/cdn\\/shop\\/[^"\'\s?\\]*(?:\\/[^"\'\s?\\]*)*)(?:\?[^"\'\s]*)?')
 ABS_ASSET_Q = re.compile(r'(?:https?:)?//' + re.escape(DOMAIN) + r'(/cdn/shop/[^"\'\s)>,?]+)(?:\?[^"\'\s)>,]*)?')
-ABS_SITE = re.compile(r'(?<=["\'])(?:https?:)?//' + re.escape(DOMAIN) + r'(/[^"\']*)?(?=["\'])')
+ABS_SITE = re.compile(r'(?<=["\'])(?:https?:)?//' + re.escape(DOMAIN) + r'(/[^"\'\s]*)?\s*(?=["\'])')
 
 def link_target(cur, path):
+    path = path.strip()
     base, sep, frag = path.partition('#')
     clean = base.split('?')[0]
     if clean.endswith('/') and clean != '/':
@@ -99,9 +106,54 @@ def link_target(cur, path):
         return rel(cur, page_file(clean)) + (('#' + frag) if frag else '')
     if clean.startswith('/cdn/shop/'):
         loc = asset_local(clean)
-        if loc:
-            return rel(cur, loc)
+        return rel(cur, loc) if loc else remote_asset(clean)
     return LIVE + path  # not captured: open the live site
+
+# ---------- theme "sections" responses (mega menu, mini cart, login sidebar ...) ----------
+def root_link(path):
+    """Root-absolute URL for content injected at runtime (depth-independent)."""
+    path = path.strip()
+    base, sep, frag = path.partition('#')
+    clean = base.split('?')[0]
+    if clean.endswith('/') and clean != '/':
+        clean = clean.rstrip('/')
+    if clean.startswith('/cdn/shop/'):
+        return asset_local(clean) or remote_asset(clean)
+    if clean in pages:
+        return '/' + page_file(clean) + (('#' + frag) if frag else '')
+    return LIVE + path
+
+def fix_fragment(html):
+    html = strip_tracking(html)
+    html = re.sub(r'(?:https?:)?//ueirorganic\.com/cdn/shopifycloud/', 'https://cdn.shopify.com/shopifycloud/', html)
+    def a_sub(mo):
+        loc = asset_local(mo.group(1))
+        return loc if loc else remote_asset(mo.group(1))
+    html = ABS_ASSET_Q.sub(a_sub, html)
+    html = ABS_SITE.sub(lambda mo: root_link(mo.group(1) or '/'), html)
+    html = HREF_RE.sub(lambda mo: f'{mo.group(1)}={mo.group(2)}{root_link(mo.group(3))}{mo.group(2)}', html)
+    return html
+
+SECTIONS_SRC = os.path.join(CAP, 'sections.json')
+SHIM = ''
+if os.path.exists(SECTIONS_SRC):
+    secs = json.load(open(SECTIONS_SRC, encoding='utf-8'))
+    os.makedirs(os.path.join(OUT, '_sections'), exist_ok=True)
+    have = []
+    for key, body in secs.items():
+        if body.lstrip().startswith('{'):
+            data = {k: fix_fragment(v) for k, v in json.loads(body).items()}
+            open(os.path.join(OUT, '_sections', 'multi__' + key.replace(',', '__') + '.json'), 'w', encoding='utf-8').write(json.dumps(data))
+            have.append('multi__' + key.replace(',', '__'))
+        else:
+            open(os.path.join(OUT, '_sections', key + '.html'), 'w', encoding='utf-8').write(fix_fragment(body))
+            have.append(key)
+    # Static hosts ignore ?sections= / ?section_id=, so route those theme requests to the captured files.
+    SHIM = ('<script>(function(){var H=' + json.dumps(sorted(have)) + ',F=window.fetch;'
+            'window.fetch=function(u,o){try{var s=typeof u==="string"?u:(u&&u.url)||"",x=new URL(s,location.href);'
+            'if(x.origin===location.origin){var m=x.searchParams.get("sections"),i=x.searchParams.get("section_id");'
+            'if(m){var k="multi__"+m.split(",").join("__");if(H.indexOf(k)>-1)return F("/_sections/"+k+".json",o)}'
+            'if(i&&H.indexOf(i)>-1)return F("/_sections/"+i+".html",o)}}catch(e){}return F.apply(this,arguments)}})();</script>')
 
 for path, f in pages.items():
     out_name = page_file(path)
@@ -112,7 +164,7 @@ for path, f in pages.items():
 
     def a_sub(mo):
         loc = asset_local(mo.group(1))
-        return rel(out_name, loc) if loc else LIVE + mo.group(1)
+        return rel(out_name, loc) if loc else remote_asset(mo.group(1))
     html = ABS_ASSET_Q.sub(a_sub, html)
 
     def e_sub(mo):
@@ -120,7 +172,7 @@ for path, f in pages.items():
         loc = asset_local(p)
         if loc:
             return rel(out_name, loc).replace('/', '\\/')
-        return (LIVE + p).replace('/', '\\/')
+        return remote_asset(p).replace('/', '\\/')
     html = ESC_ASSET.sub(e_sub, html)
 
     def s_sub(mo):
@@ -131,10 +183,12 @@ for path, f in pages.items():
     html = HREF_RE.sub(lambda mo: f'{mo.group(1)}={mo.group(2)}{link_target(out_name, mo.group(3))}{mo.group(2)}', html)
     # srcset / data-src with root-relative asset paths
     html = re.sub(r'(?<=[\s"\',])(/cdn/shop/[^"\'\s,)]+)',
-                  lambda mo: (rel(out_name, asset_local(mo.group(1))) if asset_local(mo.group(1)) else LIVE + mo.group(1)), html)
+                  lambda mo: (rel(out_name, asset_local(mo.group(1))) if asset_local(mo.group(1)) else remote_asset(mo.group(1))), html)
 
     # url() in inline styles / CSS variables resolves against the stylesheet, so use root paths there
     html = re.sub(r'url\((["\']?)(?:\.\./)*(cdn/shop/)', r'url(\1/\2', html)
+    if SHIM:
+        html = re.sub(r'(<head[^>]*>)', lambda mo: mo.group(1) + SHIM, html, count=1)
     dst = os.path.join(OUT, out_name)
     os.makedirs(os.path.dirname(dst) or OUT, exist_ok=True)
     open(dst, 'w', encoding='utf-8').write(html)
