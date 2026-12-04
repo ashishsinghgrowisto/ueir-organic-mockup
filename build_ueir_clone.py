@@ -72,7 +72,7 @@ for p in assets:
 TRACK_SRC = re.compile(r'googletagmanager|google-analytics|gokwik|facebook\.net|connect\.facebook|clarity\.ms|hotjar|'
                        r'perf-kit|trekkie|web-pixels|monorail|/checkouts/internal/preloads|doubleclick', re.I)
 TRACK_INLINE = re.compile(r"gtag\(|fbq\(|trekkie|web-pixels|webPixelsManager|monorail|GoogleAnalyticsObject|"
-                          r"clarity\(|dataLayer\.push|_learnq|gokwik|kwikpass", re.I)
+                          r"clarity\(|dataLayer\.push|_learnq|gokwik|kwikpass|googletagmanager\.com/gtm\.js|google_analytics_4", re.I)
 SCRIPT_RE = re.compile(r'<script\b([^>]*)>(.*?)</script>', re.S | re.I)
 NOSCRIPT_RE = re.compile(r'<noscript>\s*<img[^>]*(facebook|google)[^>]*>\s*</noscript>', re.I)
 
@@ -153,7 +153,23 @@ if os.path.exists(SECTIONS_SRC):
             'window.fetch=function(u,o){try{var s=typeof u==="string"?u:(u&&u.url)||"",x=new URL(s,location.href);'
             'if(x.origin===location.origin){var m=x.searchParams.get("sections"),i=x.searchParams.get("section_id");'
             'if(m){var k="multi__"+m.split(",").join("__");if(H.indexOf(k)>-1)return F("/_sections/"+k+".json",o)}'
-            'if(i&&H.indexOf(i)>-1)return F("/_sections/"+i+".html",o)}}catch(e){}return F.apply(this,arguments)}})();</script>')
+            'if(i&&H.indexOf(i)>-1)return F("/_sections/"+i+".html",o);'
+            # anything else that needs the Shopify backend gets an empty reply, never the HTML page itself
+            'if(m||i||x.searchParams.get("view")||/^\\/(apps|recommendations|search)\\b/.test(x.pathname)){'
+            'var j=!!m||/^\\/apps\\b/.test(x.pathname);'
+            'return Promise.resolve(new Response(j?"{}":"",{status:200,headers:{"Content-Type":j?"application/json":"text/html"}}))}'
+            '}}catch(e){}return F.apply(this,arguments)}})();</script>')
+
+JM = 'https://*.judge.me https://judge.me'
+CSP = ('<meta http-equiv="Content-Security-Policy" content="'
+       "default-src 'self'; "
+       "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.shopify.com " + JM + "; "
+       "style-src 'self' 'unsafe-inline' https://cdn.shopify.com https://fonts.googleapis.com " + JM + "; "
+       "font-src 'self' data: https://cdn.shopify.com https://fonts.gstatic.com " + JM + "; "
+       "img-src 'self' data: blob: https://cdn.shopify.com https://ueirorganic.com " + JM + "; "
+       "media-src 'self' blob: https://cdn.shopify.com; "
+       "connect-src 'self' https://cdn.shopify.com " + JM + "; "
+       "frame-src https://www.youtube.com https://www.youtube-nocookie.com https://player.vimeo.com" + '">')
 
 for path, f in pages.items():
     out_name = page_file(path)
@@ -187,8 +203,8 @@ for path, f in pages.items():
 
     # url() in inline styles / CSS variables resolves against the stylesheet, so use root paths there
     html = re.sub(r'url\((["\']?)(?:\.\./)*(cdn/shop/)', r'url(\1/\2', html)
-    if SHIM:
-        html = re.sub(r'(<head[^>]*>)', lambda mo: mo.group(1) + SHIM, html, count=1)
+    head_inject = CSP + SHIM
+    html = re.sub(r'(<head[^>]*>)', lambda mo: mo.group(1) + head_inject, html, count=1)
     dst = os.path.join(OUT, out_name)
     os.makedirs(os.path.dirname(dst) or OUT, exist_ok=True)
     open(dst, 'w', encoding='utf-8').write(html)

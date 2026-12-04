@@ -6,6 +6,6 @@ videos stored locally under `cdn/shop/`.
 
 - Product links and pages that were not captured open on the live site.
 - No backend: cart, search results, filters and app widgets that call Shopify APIs show their empty/default state.
-- Analytics and ad tracking scripts are stripped.
+- Analytics, ad and pixel requests are stripped and blocked by a Content-Security-Policy (only self, Shopify CDN, Google Fonts, YouTube and Judge.me are allowed).
 
 `build_ueir_clone.py <capture_dir> <out_dir>` regenerates the site from a browser capture.
